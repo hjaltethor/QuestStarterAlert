@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: Quest Starter Alert
+## Notes: Alerts you when you pick up an item that starts a quest. /qsa for options.
+## Author: hjaltethor
+## Version: 1.0.0
+## Category: Quests
+## IconTexture: Interface\GossipFrame\AvailableQuestIcon
+## SavedVariables: QuestStarterAlertDB
+
+QuestStarterAlert.lua
