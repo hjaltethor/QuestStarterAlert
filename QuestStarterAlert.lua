@@ -367,6 +367,161 @@ local function Initialize()
     SaveQueue()
 end
 
+---------------------------------------------------------------------------
+-- Actions shared by the settings panel and slash commands
+---------------------------------------------------------------------------
+
+local function OnOff(v) return v and "|cff00ff00on|r" or "|cffff0000off|r" end
+
+local function SetPopupEnabled(value)
+    db.popup = value
+    if not value then wipe(queue) end
+    SaveQueue()
+    Refresh()
+end
+
+local function SetPersistent(value)
+    db.persistent = value
+    SaveQueue()
+    Refresh()
+end
+
+local function SetPopupDuration(value)
+    db.popupDuration = value
+    if not db.persistent then Refresh() end
+end
+
+local function ShowPending()
+    local n = 0
+    for _, entry in pairs(ScanBags()) do
+        if IsWorthAlerting(entry) then
+            Enqueue(entry)
+            n = n + 1
+        end
+    end
+    if n == 0 then Print("no unstarted quest items in your bags.") end
+end
+
+local function ResetPosition()
+    if InCombatLockdown() then
+        Print("can't move the popup in combat.")
+        return
+    end
+    db.position = nil
+    ApplyPosition()
+    Print("popup position reset.")
+end
+
+local function TestAlert()
+    Alert({ itemID = TEST_ID, link = "|cffffffff[Test Quest Item]|r", icon = QUESTION_MARK_ICON })
+end
+
+---------------------------------------------------------------------------
+-- Settings panel (Options > AddOns > Quest Starter Alert)
+---------------------------------------------------------------------------
+
+local settingsCategory
+
+local function RegisterSettings()
+    if not (Settings and Settings.RegisterVerticalLayoutCategory and Settings.RegisterProxySetting
+        and Settings.CreateCheckbox and Settings.RegisterAddOnCategory) then
+        return
+    end
+
+    local category, layout = Settings.RegisterVerticalLayoutCategory("Quest Starter Alert")
+
+    local function Header(text)
+        if CreateSettingsListSectionHeaderInitializer then
+            layout:AddInitializer(CreateSettingsListSectionHeaderInitializer(text))
+        end
+    end
+
+    local function Checkbox(key, name, tooltip, onChange)
+        local setting = Settings.RegisterProxySetting(category, "QUESTSTARTERALERT_" .. strupper(key),
+            Settings.VarType.Boolean, name, DEFAULTS[key],
+            function() return db[key] end,
+            function(value)
+                if onChange then onChange(value) else db[key] = value end
+            end)
+        return Settings.CreateCheckbox(category, setting, tooltip)
+    end
+
+    -- Grey out a control while its parent checkbox is unchecked.
+    local function DependsOn(init, parentInit, predicate)
+        if init and parentInit and init.SetParentInitializer then
+            init:SetParentInitializer(parentInit, predicate)
+        end
+    end
+
+    local function Button(name, buttonText, onClick, tooltip)
+        if CreateSettingsButtonInitializer then
+            layout:AddInitializer(CreateSettingsButtonInitializer(name, buttonText, onClick, tooltip, true))
+        end
+    end
+
+    Header("Alerts")
+    local enabledInit = Checkbox("enabled", "Enable alerts",
+        "Alert when you pick up an item that starts a quest.")
+    local soundInit = Checkbox("sound", "Play sound",
+        "Play the raid warning sound, even if game sound effects are muted.")
+    local chatInit = Checkbox("chat", "Chat message",
+        "Print the item and the quest it starts in your chat window.")
+    local flashInit = Checkbox("flash", "Flash taskbar icon",
+        "Flash the WoW icon on your taskbar when the game is in the background.")
+    local function IsEnabled() return db.enabled end
+    DependsOn(soundInit, enabledInit, IsEnabled)
+    DependsOn(chatInit, enabledInit, IsEnabled)
+    DependsOn(flashInit, enabledInit, IsEnabled)
+
+    Header("Popup")
+    local popupInit = Checkbox("popup", "Show popup",
+        "Show a popup with the item. Click its icon to start the quest. While the popup is off, or until combat ends, a raid warning message is shown instead.",
+        SetPopupEnabled)
+    local persistentInit = Checkbox("persistent", "Keep popup until handled",
+        "The popup stays until you start the quest, the item leaves your bags, or you close it. It also comes back after a reload or relog.",
+        SetPersistent)
+    DependsOn(persistentInit, popupInit, function() return db.popup end)
+
+    if Settings.CreateSlider and Settings.CreateSliderOptions then
+        local durationSetting = Settings.RegisterProxySetting(category, "QUESTSTARTERALERT_POPUPDURATION",
+            Settings.VarType.Number, "Hide popup after", DEFAULTS.popupDuration,
+            function() return db.popupDuration end,
+            SetPopupDuration)
+        local options = Settings.CreateSliderOptions(3, 60, 1)
+        if MinimalSliderWithSteppersMixin and options.SetLabelFormatter then
+            options:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right,
+                function(value) return ("%ds"):format(value) end)
+        end
+        local durationInit = Settings.CreateSlider(category, durationSetting, options,
+            "How long the popup stays up when it isn't kept until handled.")
+        DependsOn(durationInit, persistentInit, function() return db.popup and not db.persistent end)
+    end
+
+    Header("Actions")
+    Button("Test alert", "Test", TestAlert, "Trigger a sample alert. Close the settings to see the popup.")
+    Button("Show pending quest items", "Show", ShowPending,
+        "Show the popup for quest-starting items still in your bags whose quests you haven't started.")
+    Button("Popup position", "Reset", ResetPosition,
+        "Move the popup back to its default position. Drag the popup's frame to move it.")
+
+    Settings.RegisterAddOnCategory(category)
+    settingsCategory = category
+end
+
+local function OpenSettings()
+    if not settingsCategory then
+        Print("the settings panel isn't available in this client. Type /qsa help for commands.")
+    elseif InCombatLockdown() then
+        Print("the settings can't be opened in combat.")
+    else
+        Settings.OpenToCategory(settingsCategory:GetID())
+    end
+end
+
+---------------------------------------------------------------------------
+-- Events
+---------------------------------------------------------------------------
+
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_ENTERING_WORLD")
@@ -383,7 +538,9 @@ frame:SetScript("OnEvent", function(_, event, arg1)
         for k, v in pairs(DEFAULTS) do
             if db[k] == nil then db[k] = v end
         end
+        db.screen = nil -- removed option
         CreatePopup()
+        RegisterSettings()
     elseif event == "PLAYER_ENTERING_WORLD" then
         if not snapshot then Initialize() end
     elseif event == "BAG_UPDATE_DELAYED" then
@@ -402,56 +559,38 @@ end)
 -- Slash commands
 ---------------------------------------------------------------------------
 
-local function OnOff(v) return v and "|cff00ff00on|r" or "|cffff0000off|r" end
-
 local function ShowStatus()
     Print(("enabled %s, popup %s, persistent %s, sound %s, chat %s, flash %s"):format(
         OnOff(db.enabled), OnOff(db.popup), OnOff(db.persistent), OnOff(db.sound),
         OnOff(db.chat), OnOff(db.flash)))
-    Print("/qsa toggle | popup | persistent | sound | chat | flash | show | reset | test | scan")
+    Print("/qsa opens settings. Commands: toggle | popup | persistent | sound | chat | flash | show | reset | test | scan")
 end
 
 SLASH_QUESTSTARTERALERT1 = "/qsa"
 SLASH_QUESTSTARTERALERT2 = "/queststarteralert"
 SlashCmdList.QUESTSTARTERALERT = function(input)
     local cmd = strlower(strtrim(input or ""))
-    if cmd == "toggle" then
+    if cmd == "" then
+        OpenSettings()
+    elseif cmd == "toggle" then
         db.enabled = not db.enabled
         Print("alerts " .. OnOff(db.enabled))
     elseif cmd == "sound" or cmd == "chat" or cmd == "flash" then
         db[cmd] = not db[cmd]
         Print(cmd .. " " .. OnOff(db[cmd]))
     elseif cmd == "popup" then
-        db.popup = not db.popup
-        if not db.popup then wipe(queue) end
-        SaveQueue()
-        Refresh()
+        SetPopupEnabled(not db.popup)
         Print("popup " .. OnOff(db.popup))
     elseif cmd == "persistent" then
-        db.persistent = not db.persistent
-        SaveQueue()
-        Refresh()
+        SetPersistent(not db.persistent)
         Print(("persistent popup %s%s"):format(OnOff(db.persistent),
             db.persistent and "" or (" (hides after %ds)"):format(db.popupDuration)))
     elseif cmd == "show" then
-        local n = 0
-        for _, entry in pairs(ScanBags()) do
-            if IsWorthAlerting(entry) then
-                Enqueue(entry)
-                n = n + 1
-            end
-        end
-        if n == 0 then Print("no unstarted quest items in your bags.") end
+        ShowPending()
     elseif cmd == "reset" then
-        if InCombatLockdown() then
-            Print("can't move the popup in combat.")
-        else
-            db.position = nil
-            ApplyPosition()
-            Print("popup position reset.")
-        end
+        ResetPosition()
     elseif cmd == "test" then
-        Alert({ itemID = TEST_ID, link = "|cffffffff[Test Quest Item]|r", icon = QUESTION_MARK_ICON })
+        TestAlert()
     elseif cmd == "scan" then
         local n = 0
         for _, entry in pairs(ScanBags()) do
