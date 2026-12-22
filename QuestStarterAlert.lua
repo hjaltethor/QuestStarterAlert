@@ -3,7 +3,6 @@ local ADDON_NAME = ...
 local DEFAULTS = {
     enabled = true,
     sound = true,
-    screen = true,
     chat = true,
     flash = true,
     popup = true,
@@ -309,7 +308,9 @@ local function Alert(entry)
     local link = entry.link or "an item"
     local isTest = entry.itemID == TEST_ID
 
-    if db.screen and RaidNotice_AddMessage and RaidWarningFrame then
+    -- The popup is the main alert; only fall back to raid-warning text when it
+    -- is turned off or can't appear until combat ends.
+    if (not db.popup or InCombatLockdown()) and RaidNotice_AddMessage and RaidWarningFrame then
         RaidNotice_AddMessage(RaidWarningFrame, "Quest starter: " .. link, ChatTypeInfo["RAID_WARNING"])
     end
     if db.sound then
@@ -404,10 +405,10 @@ end)
 local function OnOff(v) return v and "|cff00ff00on|r" or "|cffff0000off|r" end
 
 local function ShowStatus()
-    Print(("enabled %s, popup %s, persistent %s, sound %s, screen %s, chat %s, flash %s"):format(
+    Print(("enabled %s, popup %s, persistent %s, sound %s, chat %s, flash %s"):format(
         OnOff(db.enabled), OnOff(db.popup), OnOff(db.persistent), OnOff(db.sound),
-        OnOff(db.screen), OnOff(db.chat), OnOff(db.flash)))
-    Print("/qsa toggle | popup | persistent | sound | screen | chat | flash | show | reset | test | scan")
+        OnOff(db.chat), OnOff(db.flash)))
+    Print("/qsa toggle | popup | persistent | sound | chat | flash | show | reset | test | scan")
 end
 
 SLASH_QUESTSTARTERALERT1 = "/qsa"
@@ -417,7 +418,7 @@ SlashCmdList.QUESTSTARTERALERT = function(input)
     if cmd == "toggle" then
         db.enabled = not db.enabled
         Print("alerts " .. OnOff(db.enabled))
-    elseif cmd == "sound" or cmd == "screen" or cmd == "chat" or cmd == "flash" then
+    elseif cmd == "sound" or cmd == "chat" or cmd == "flash" then
         db[cmd] = not db[cmd]
         Print(cmd .. " " .. OnOff(db[cmd]))
     elseif cmd == "popup" then
