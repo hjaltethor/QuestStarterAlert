@@ -8,5 +8,6 @@
 ## SavedVariables: QuestStarterAlertDB
 ## X-Website: https://github.com/hjaltethor/QuestStarterAlert
 ## X-License: MIT
+## X-Curse-Project-ID: 1893198
 
 QuestStarterAlert.lua
