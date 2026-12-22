@@ -6,5 +6,7 @@
 ## Category: Quests
 ## IconTexture: Interface\GossipFrame\AvailableQuestIcon
 ## SavedVariables: QuestStarterAlertDB
+## X-Website: https://github.com/hjaltethor/QuestStarterAlert
+## X-License: MIT
 
 QuestStarterAlert.lua

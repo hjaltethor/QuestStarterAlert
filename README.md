@@ -26,3 +26,7 @@ A World of Warcraft: Forever addon (Interface 16001) that alerts you when you pi
 ## Installation
 
 Copy this folder to `World of Warcraft\_forever_\Interface\AddOns\QuestStarterAlert`.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
